@@ -1,368 +1,453 @@
-import React, { useState } from "react";
-import { 
-  Typography, Button, Container, Card, CardContent, Grid, TextField, 
-  Tabs, Tab, Box 
-} from "@mui/material";
+import React, { useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Container,
+  Grid,
+  Tab,
+  Tabs,
+  TextField,
+  Typography
+} from '@mui/material';
 
-// ==========================================
-// COMPONENTE AUXILIAR PARA AS ABAS
-// ==========================================
-function TabPanel(props) {
-  const { children, value, index, ...other } = props;
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+function TabPanel({ children, value, index, ...other }) {
   return (
     <div
       role="tabpanel"
       hidden={value !== index}
-      id={`simple-tabpanel-${index}`}
-      aria-labelledby={`simple-tab-${index}`}
+      id={`security-tabpanel-${index}`}
+      aria-labelledby={`security-tab-${index}`}
       {...other}
     >
-      {value === index && (
-        <Box sx={{ pt: 3 }}>
-          {children}
-        </Box>
-      )}
+      {value === index && <Box sx={{ pt: 3 }}>{children}</Box>}
     </div>
   );
 }
 
 export default function Painel() {
-  // Controle da Aba Selecionada (0 = Link, 1 = Arquivo, 2 = E-mail)
-  const [tabAtual, setTabAtual] = useState(0); 
-  
-  // Estados dos inputs
-  const [link, setLink] = useState("");
-  const [email, setEmail] = useState("");
+  const [tabAtual, setTabAtual] = useState(0);
+  const [link, setLink] = useState('');
+  const [email, setEmail] = useState('');
   const [arquivo, setArquivo] = useState(null);
-  
-  // Estados de resultado
-  const [analiseStatus, setAnaliseStatus] = useState(null); 
-  const [mensagem, setMensagem] = useState("");
+  const [analiseStatus, setAnaliseStatus] = useState(null);
+  const [mensagem, setMensagem] = useState('');
   const [detalhes, setDetalhes] = useState([]);
 
-  // Quando o usuário troca de aba, limpamos os resultados antigos
-  const handleTabChange = (event, newValue) => {
-    setTabAtual(newValue);
+  const limparResultado = () => {
     setAnaliseStatus(null);
-    setMensagem("");
-    setDetalhes([]); // CORREÇÃO: Limpa os detalhes ao trocar de aba
+    setMensagem('');
+    setDetalhes([]);
   };
 
-  // ==========================================
-  // FUNÇÃO 1: ANALISAR LINK
-  // ==========================================
-  const analisarLink = async () => {
-    if (!link) return;
-    setAnaliseStatus("loading");
-    
-    const urlBase = link.toLowerCase().trim();
-    const regexIP = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/;
+  const handleTabChange = (_, newValue) => {
+    setTabAtual(newValue);
+    limparResultado();
+  };
 
-    // Validações básicas no Frontend
-    if (!urlBase.startsWith("http://") && !urlBase.startsWith("https://")) {
-      setAnaliseStatus("warning");
-      setMensagem("Atenção: O link não possui 'http://' ou 'https://'. Digite a URL completa.");
-      return; 
-    } else if (regexIP.test(urlBase)) {
-      setAnaliseStatus("danger");
-      setMensagem("Muito Suspeito: O link usa um endereço IP direto. Tática comum em phishing.");
+  const analisarLink = async () => {
+    const valor = link.trim();
+    if (!valor) {
+      setAnaliseStatus('warning');
+      setMensagem('Informe um link para iniciar a verificação.');
       return;
     }
 
+    let url;
+    try {
+      url = new URL(/^[a-z][a-z\d+.-]*:/i.test(valor) ? valor : `https://${valor}`);
+    } catch {
+      setAnaliseStatus('warning');
+      setMensagem('Não foi possível interpretar esse endereço. Confira o link e tente novamente.');
+      return;
+    }
+
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
+      setAnaliseStatus('warning');
+      setMensagem('Informe um endereço web iniciado por http:// ou https://.');
+      return;
+    }
+
+    limparResultado();
+    setAnaliseStatus('loading');
     try {
       const resposta = await fetch('/api/analisar-link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urlParaAnalisar: urlBase })
+        body: JSON.stringify({ urlParaAnalisar: url.href })
       });
-      processarResposta(resposta);
+      await processarResposta(resposta);
     } catch (error) {
       tratarErroConexao(error);
     }
   };
 
-  // ==========================================
-  // FUNÇÃO 2: ANALISAR ARQUIVO
-  // ==========================================
   const analisarArquivo = async () => {
     if (!arquivo) {
-      setAnaliseStatus("warning");
-      setMensagem("Por favor, selecione um arquivo primeiro.");
+      setAnaliseStatus('warning');
+      setMensagem('Selecione um arquivo de até 10 MB para iniciar a verificação.');
       return;
     }
-    setAnaliseStatus("loading");
 
+    limparResultado();
+    setAnaliseStatus('loading');
     const reader = new FileReader();
 
     reader.onload = async () => {
       try {
-        const base64 = reader.result.split(",")[1];
-
-        const resposta = await fetch("/api/analisar-arquivo", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            nomeArquivo: arquivo.name,
-            arquivoBase64: base64
-          })
+        const base64 = reader.result.split(',')[1];
+        const resposta = await fetch('/api/analisar-arquivo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nomeArquivo: arquivo.name, arquivoBase64: base64 })
         });
-
-        processarResposta(resposta);
+        await processarResposta(resposta);
       } catch (error) {
         tratarErroConexao(error);
       }
     };
 
     reader.onerror = () => {
-      setAnaliseStatus("warning");
-      setMensagem("Não foi possível ler o arquivo.");
+      setAnaliseStatus('warning');
+      setMensagem('Não foi possível ler o arquivo selecionado.');
     };
 
     reader.readAsDataURL(arquivo);
   };
 
-  // ==========================================
-  // FUNÇÃO 3: ANALISAR E-MAIL
-  // ==========================================
   const analisarEmail = async () => {
-    if (!email) return;
-    setAnaliseStatus("loading");
-    
-    const regexEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!regexEmail.test(email.trim())) {
-      setAnaliseStatus("warning");
-      setMensagem("Formato de e-mail inválido. Verifique o que foi digitado.");
+    const valor = email.trim();
+    if (!valor) {
+      setAnaliseStatus('warning');
+      setMensagem('Informe um endereço de e-mail para iniciar a verificação.');
       return;
     }
 
+    limparResultado();
+    setAnaliseStatus('loading');
     try {
       const resposta = await fetch('/api/analisar-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ emailParaAnalisar: email.trim() })
+        body: JSON.stringify({ emailParaAnalisar: valor })
       });
-      processarResposta(resposta);
+      await processarResposta(resposta);
     } catch (error) {
       tratarErroConexao(error);
     }
   };
 
-  // ==========================================
-  // FUNÇÕES AUXILIARES
-  // ==========================================
   const processarResposta = async (resposta) => {
     try {
       const dados = await resposta.json();
       if (!resposta.ok || dados.erro) {
-        setAnaliseStatus("warning");
-        setMensagem(`Erro na verificação: ${dados.erro || "Falha desconhecida no servidor."}`);
+        setAnaliseStatus('warning');
+        setMensagem(dados.erro || 'Não foi possível concluir a verificação.');
+        setDetalhes([]);
         return;
       }
       setAnaliseStatus(dados.statusFinal);
       setMensagem(dados.mensagem);
-      setDetalhes(dados.detalhes || []);
-    } catch (e) {
-      setAnaliseStatus("warning");
-      setMensagem("Erro ao processar a resposta do servidor.");
+      setDetalhes(Array.isArray(dados.detalhes) ? dados.detalhes : []);
+    } catch {
+      setAnaliseStatus('warning');
+      setMensagem('O servidor retornou uma resposta que não pôde ser processada.');
+      setDetalhes([]);
     }
   };
 
   const tratarErroConexao = (error) => {
-    console.error("Erro na API:", error);
-    setAnaliseStatus("warning");
-    setMensagem("Não conseguimos conectar ao nosso servidor de segurança. Verifique sua conexão ou se o sistema está online.");
+    console.error('Erro na API de segurança:', error);
+    setAnaliseStatus('warning');
+    setMensagem('Não foi possível conectar ao serviço de segurança. Verifique a conexão e tente novamente.');
   };
 
-  // ==========================================
-  // RENDERIZAÇÃO (TELA)
-  // ==========================================
+  const atualizarArquivo = (event) => {
+    const selecionado = event.target.files?.[0] || null;
+    event.target.value = '';
+    limparResultado();
+
+    if (selecionado && selecionado.size > MAX_FILE_SIZE) {
+      setArquivo(null);
+      setAnaliseStatus('warning');
+      setMensagem('O arquivo excede o limite de 10 MB. Escolha um arquivo menor.');
+      return;
+    }
+
+    setArquivo(selecionado);
+  };
+
+  const executarFormulario = (event, analisar) => {
+    event.preventDefault();
+    analisar();
+  };
+
+  const statusVisual = {
+    safe: { severity: 'success', titulo: 'Nenhuma ameaça conhecida detectada', cor: '#16805d' },
+    warning: { severity: 'warning', titulo: 'Verificação inconclusiva ou com alertas', cor: '#a65b00' },
+    danger: { severity: 'error', titulo: 'Sinais de risco detectados', cor: '#b42318' }
+  };
+  const resultadoVisual = statusVisual[analiseStatus] || statusVisual.warning;
+
   return (
-    <div>
-      {/* HERO SECTION */}
-      <div style={{ padding: '60px 0', backgroundColor: '#f5f7fa' }}>
+    <Box sx={{ minHeight: '100vh', pb: 8, bgcolor: '#f3f6fb' }}>
+      <Box
+        sx={{
+          pt: { xs: 5, md: 8 },
+          pb: { xs: 6, md: 9 },
+          background: 'linear-gradient(135deg, #092c4c 0%, #124c72 58%, #167c80 100%)',
+          color: '#fff'
+        }}
+      >
         <Container maxWidth="md">
-          <Typography variant="h3" gutterBottom sx={{ color: '#092C4C', fontWeight: 800 }}>
-            Central de Segurança
+          <Chip
+            label="PROTEÇÃO DIGITAL"
+            size="small"
+            sx={{ mb: 2, color: '#d7f5ed', bgcolor: 'rgba(255,255,255,.12)', fontWeight: 700 }}
+          />
+          <Typography variant="h3" sx={{ fontWeight: 800, letterSpacing: '-1.5px', mb: 1.5 }}>
+            Verifique antes de confiar
           </Typography>
-          <Typography variant="h6" sx={{ fontWeight: 400, mb: 4, opacity: 0.9, color: '#555' }}>
-            Proteja-se cruzando links, arquivos e e-mails com as maiores bases de dados de ameaças do mundo.
+          <Typography variant="h6" sx={{ maxWidth: 720, fontWeight: 400, color: '#e2edf4', lineHeight: 1.6 }}>
+            Consulte links, arquivos e endereços de e-mail em fontes de segurança independentes.
+            Um resultado limpo reduz o risco, mas não garante legitimidade.
           </Typography>
+        </Container>
+      </Box>
 
-          <Card elevation={3} sx={{ borderRadius: 2 }}>
-            <Box sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: '#fff' }}>
-              <Tabs value={tabAtual} onChange={handleTabChange} centered variant="fullWidth">
-                <Tab label="Link / URL" />
-                <Tab label="Arquivo" />
-                <Tab label="E-mail" />
-              </Tabs>
-            </Box>
+      <Container maxWidth="md" sx={{ mt: { xs: -3, md: -4 } }}>
+        <Card elevation={4} sx={{ overflow: 'hidden', borderRadius: 3 }}>
+          <Box sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: '#fff' }}>
+            <Tabs
+              value={tabAtual}
+              onChange={handleTabChange}
+              variant="fullWidth"
+              aria-label="Tipo de verificação de segurança"
+              sx={{
+                '& .MuiTab-root': { minHeight: 64, fontWeight: 700, textTransform: 'none' },
+                '& .MuiTabs-indicator': { height: 3 }
+              }}
+            >
+              <Tab disabled={analiseStatus === 'loading'} id="security-tab-0" aria-controls="security-tabpanel-0" label="Link ou site" />
+              <Tab disabled={analiseStatus === 'loading'} id="security-tab-1" aria-controls="security-tabpanel-1" label="Arquivo" />
+              <Tab disabled={analiseStatus === 'loading'} id="security-tab-2" aria-controls="security-tabpanel-2" label="E-mail" />
+            </Tabs>
+          </Box>
 
-            <CardContent sx={{ p: 4, bgcolor: '#fff' }}>
-              
-              {/* ABA 0: LINKS */}
-              <TabPanel value={tabAtual} index={0}>
-                <Box sx={{ display: 'flex', gap: 2, flexWrap: { xs: 'wrap', md: 'nowrap' } }}>
-                  <TextField 
+          <CardContent sx={{ p: { xs: 2.5, sm: 4 } }}>
+            <TabPanel value={tabAtual} index={0}>
+              <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Consulte a reputação de um link
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                A URL é compartilhada com serviços de proteção contra phishing e malware. Links novos podem não ter histórico.
+              </Typography>
+              <Box component="form" onSubmit={(event) => executarFormulario(event, analisarLink)}>
+                <Box sx={{ display: 'flex', gap: 1.5, flexDirection: { xs: 'column', sm: 'row' } }}>
+                  <TextField
                     fullWidth
-                    variant="outlined"
-                    placeholder="https://exemplo.com"
+                    label="Endereço do site"
+                    placeholder="exemplo.com ou https://exemplo.com"
                     value={link}
-                    onChange={(e) => setLink(e.target.value)}
+                    disabled={analiseStatus === 'loading'}
+                    onChange={(event) => {
+                      setLink(event.target.value);
+                      limparResultado();
+                    }}
+                    autoComplete="url"
                   />
-                  <Button 
-                    variant="contained" color="secondary" size="large"
-                    onClick={analisarLink} disabled={analiseStatus === "loading"}
-                    sx={{ px: 4, minWidth: '150px' }}
-                  >
-                    {analiseStatus === "loading" ? "Analisando..." : "Analisar"}
-                  </Button>
-                </Box>
-              </TabPanel>
-
-              {/* ABA 1: ARQUIVOS */}
-              <TabPanel value={tabAtual} index={1}>
-                <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: { xs: 'wrap', md: 'nowrap' } }}>
                   <Button
-                    variant="outlined"
-                    component="label"
-                    sx={{ flexGrow: 1, height: '56px', justifyContent: 'flex-start', px: 2, color: arquivo ? '#092C4C' : '#888', borderColor: '#ccc' }}
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    disabled={analiseStatus === 'loading'}
+                    sx={{ minWidth: 150, fontWeight: 700 }}
                   >
-                    {arquivo ? arquivo.name : "Clique aqui para selecionar um arquivo (Até 10MB)"}
-                    <input
-                      type="file"
-                      hidden
-                      onChange={(e) => setArquivo(e.target.files[0])}
-                    />
-                  </Button>
-                  <Button 
-                    variant="contained" color="secondary" size="large"
-                    onClick={analisarArquivo} disabled={analiseStatus === "loading" || !arquivo}
-                    sx={{ px: 4, minWidth: '150px', height: '56px' }}
-                  >
-                    {analiseStatus === "loading" ? "Enviando..." : "Analisar"}
+                    {analiseStatus === 'loading' && tabAtual === 0
+                      ? <CircularProgress size={22} color="inherit" />
+                      : 'Verificar link'}
                   </Button>
                 </Box>
-              </TabPanel>
+              </Box>
+            </TabPanel>
 
-              {/* ABA 2: E-MAIL */}
-              <TabPanel value={tabAtual} index={2}>
-                <Box sx={{ display: 'flex', gap: 2, flexWrap: { xs: 'wrap', md: 'nowrap' } }}>
-                  <TextField 
+            <TabPanel value={tabAtual} index={1}>
+              <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Verifique um arquivo pelo seu hash
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                Verificamos o formato e consultamos o hash SHA-256 no VirusTotal. O arquivo não é enviado. Limite: 10 MB.
+              </Typography>
+              <Box
+                component="form"
+                onSubmit={(event) => executarFormulario(event, analisarArquivo)}
+                sx={{ display: 'flex', gap: 1.5, flexDirection: { xs: 'column', sm: 'row' } }}
+              >
+                <Button
+                  variant="outlined"
+                  component="label"
+                  disabled={analiseStatus === 'loading'}
+                  sx={{
+                    flexGrow: 1,
+                    minHeight: 56,
+                    justifyContent: 'flex-start',
+                    px: 2,
+                    color: arquivo ? 'primary.main' : 'text.secondary',
+                    borderColor: '#c6d0da',
+                    textTransform: 'none',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                  }}
+                >
+                  {arquivo ? arquivo.name : 'Selecionar arquivo (máximo 10 MB)'}
+                  <input type="file" hidden disabled={analiseStatus === 'loading'} onChange={atualizarArquivo} />
+                </Button>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  size="large"
+                  disabled={analiseStatus === 'loading' || !arquivo}
+                  sx={{ minWidth: 150, fontWeight: 700 }}
+                >
+                  {analiseStatus === 'loading' && tabAtual === 1
+                    ? <CircularProgress size={22} color="inherit" />
+                    : 'Verificar arquivo'}
+                </Button>
+              </Box>
+            </TabPanel>
+
+            <TabPanel value={tabAtual} index={2}>
+              <Typography variant="h6" sx={{ fontWeight: 700, mb: 0.5 }}>
+                Confira o domínio e a entregabilidade
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                Combinamos validação DNS com a reputação de um provedor de verificação, quando configurado.
+                O endereço pode ser compartilhado com o Hunter para conferir a entregabilidade.
+              </Typography>
+              <Box component="form" onSubmit={(event) => executarFormulario(event, analisarEmail)}>
+                <Box sx={{ display: 'flex', gap: 1.5, flexDirection: { xs: 'column', sm: 'row' } }}>
+                  <TextField
                     fullWidth
-                    variant="outlined"
+                    type="email"
+                    label="Endereço de e-mail"
                     placeholder="contato@empresa.com.br"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={analiseStatus === 'loading'}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      limparResultado();
+                    }}
+                    autoComplete="email"
                   />
-                  <Button 
-                    variant="contained" color="secondary" size="large"
-                    onClick={analisarEmail} disabled={analiseStatus === "loading"}
-                    sx={{ px: 4, minWidth: '150px' }}
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    size="large"
+                    disabled={analiseStatus === 'loading'}
+                    sx={{ minWidth: 170, fontWeight: 700 }}
                   >
-                    {analiseStatus === "loading" ? "Verificando..." : "Analisar"}
+                    {analiseStatus === 'loading' && tabAtual === 2
+                      ? <CircularProgress size={22} color="inherit" />
+                      : 'Verificar e-mail'}
                   </Button>
                 </Box>
-              </TabPanel>
-            </CardContent>
-          </Card>
-        </Container>
-      </div>
-
-      {/* RESULTADO DA ANÁLISE */}
-      {analiseStatus && analiseStatus !== "loading" && (
-        <>
-          <div style={{
-            padding: '24px 0', 
-            marginTop: '20px',
-            backgroundColor: analiseStatus === 'safe' ? '#e8f5e9' : analiseStatus === 'warning' ? '#fff3e0' : '#ffebee',
-            color: analiseStatus === 'safe' ? '#2e7d32' : analiseStatus === 'warning' ? '#ef6c00' : '#c62828',
-            borderTop: `4px solid ${analiseStatus === 'safe' ? '#4caf50' : analiseStatus === 'warning' ? '#ff9800' : '#f44336'}`,
-            borderBottom: `1px solid ${analiseStatus === 'safe' ? '#c8e6c9' : analiseStatus === 'warning' ? '#ffe0b2' : '#ffcdd2'}`
-          }}>
-            <Container maxWidth="md" sx={{ textAlign: 'center' }}>
-              <Typography variant="h5" gutterBottom sx={{ fontWeight: 800 }}>
-                {analiseStatus === 'safe' ? "✓ Pareceu Seguro!" : 
-                 analiseStatus === 'warning' ? "⚠️ Atenção Necessária" : "🛑 Cuidado! Risco Detectado"}
-              </Typography>
-              <Typography variant="body1" sx={{ fontSize: '1.1rem', fontWeight: 500 }}>
-                {mensagem}
-              </Typography>
-            </Container>
-          </div>
-
-          {/* CORREÇÃO: Bloco de detalhes movido para dentro do escopo correto do componente */}
-          {detalhes.length > 0 && (
-            <Container maxWidth="md" sx={{ mt: 3 }}>
-              <Box sx={{ textAlign: "left" }}>
-                {detalhes.map((item, index) => (
-                  <Card
-                    key={index}
-                    sx={{
-                      mb: 2,
-                      borderLeft: `4px solid ${
-                        item.status === "success" || item.status === "safe"
-                          ? "#4caf50"
-                          : item.status === "warning"
-                          ? "#ff9800"
-                          : item.status === "danger"
-                          ? "#f44336"
-                          : "#2196f3"
-                      }`
-                    }}
-                  >
-                    <CardContent>
-                      <Typography variant="subtitle1" fontWeight={700}>
-                        {item.criterio}
-                      </Typography>
-                      <Typography variant="body2">
-                        {item.mensagem}
-                      </Typography>
-                    </CardContent>
-                  </Card>
-                ))}
               </Box>
-            </Container>
-          )}
-        </>
+            </TabPanel>
+          </CardContent>
+        </Card>
+      </Container>
+
+      {analiseStatus === 'loading' && (
+        <Container maxWidth="md" sx={{ mt: 3 }}>
+          <Alert severity="info">Consultando as fontes de segurança. Isso pode levar alguns segundos.</Alert>
+        </Container>
       )}
 
-      {/* CARDS INFORMATIVOS */}
-      <Container maxWidth="lg" sx={{ mt: 6, mb: 8 }}>
-        <Grid container spacing={4}>
-          <Grid item xs={12} md={4}>
-            <Card sx={{ height: '100%', borderTop: '3px solid #2980B9' }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" gutterBottom color="primary" sx={{ fontWeight: 700 }}>🔗 Links</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Cruzamos o link fornecido com as bases em tempo real do Google Safe Browsing e dezenas de motores antivírus para identificar phishing e sites falsos.
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid item xs={12} md={4}>
-            <Card sx={{ height: '100%', borderTop: '3px solid #2980B9' }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" gutterBottom color="primary" sx={{ fontWeight: 700 }}>📄 Arquivos</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Calculamos uma assinatura criptográfica do seu arquivo e pesquisamos na base do VirusTotal para descobrir se ele já foi reportado como malware ou cavalo de troia.
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid item xs={12} md={4}>
-            <Card sx={{ height: '100%', borderTop: '3px solid #2980B9' }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" gutterBottom color="primary" sx={{ fontWeight: 700 }}>📧 E-mails</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Verificamos se o domínio remetente possui reputação negativa, se é um e-mail temporário descartável ou se foi usado em golpes conhecidos na internet.
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
+      {analiseStatus && analiseStatus !== 'loading' && (
+        <Container maxWidth="md" sx={{ mt: 3 }}>
+          <Alert
+            severity={resultadoVisual.severity}
+            sx={{ borderRadius: 2, alignItems: 'flex-start' }}
+          >
+            <Typography variant="subtitle1" sx={{ fontWeight: 800, color: resultadoVisual.cor }}>
+              {resultadoVisual.titulo}
+            </Typography>
+            <Typography variant="body2">{mensagem}</Typography>
+          </Alert>
+          {detalhes.length > 0 && (
+            <Grid container spacing={1.5} sx={{ mt: 0.5 }}>
+              {detalhes.map((item, index) => {
+                const cor = item.status === 'success'
+                  ? '#16805d'
+                  : item.status === 'danger'
+                    ? '#b42318'
+                    : item.status === 'info'
+                      ? '#2369a5'
+                      : '#a65b00';
+                return (
+                  <Grid size={{ xs: 12, sm: 6 }} key={`${item.criterio}-${index}`}>
+                    <Card variant="outlined" sx={{ height: '100%', borderLeft: `4px solid ${cor}` }}>
+                      <CardContent sx={{ py: 2, '&:last-child': { pb: 2 } }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                          {item.criterio}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                          {item.mensagem}
+                        </Typography>
+                      </CardContent>
+                    </Card>
+                  </Grid>
+                );
+              })}
+            </Grid>
+          )}
+        </Container>
+      )}
+
+      <Container maxWidth="md" sx={{ mt: 6 }}>
+        <Typography variant="h5" sx={{ fontWeight: 800, mb: 2 }}>
+          O que é analisado
+        </Typography>
+        <Grid container spacing={2}>
+          {[
+            {
+              titulo: 'Links',
+              texto: 'Reputação em Google Safe Browsing e VirusTotal. Um link novo pode ainda não ter histórico.',
+              fonte: 'Google + VirusTotal'
+            },
+            {
+              titulo: 'Arquivos',
+              texto: 'Verificação por hash no VirusTotal. Arquivos inéditos não são automaticamente seguros.',
+              fonte: 'VirusTotal'
+            },
+            {
+              titulo: 'E-mails',
+              texto: 'Registros DNS e sinais de entregabilidade. E-mail válido não confirma a identidade do remetente.',
+              fonte: 'DNS + Hunter'
+            }
+          ].map((item) => (
+            <Grid size={{ xs: 12, md: 4 }} key={item.titulo}>
+              <Card variant="outlined" sx={{ height: '100%', borderRadius: 2 }}>
+                <CardContent>
+                  <Typography variant="h6" sx={{ fontWeight: 800, color: 'primary.main' }}>
+                    {item.titulo}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ my: 1 }}>
+                    {item.texto}
+                  </Typography>
+                  <Chip label={item.fonte} size="small" variant="outlined" />
+                </CardContent>
+              </Card>
+            </Grid>
+          ))}
         </Grid>
       </Container>
-    </div>
+    </Box>
   );
 }
