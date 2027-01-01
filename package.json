@@ -30,6 +30,7 @@
   "eject": "react-scripts eject",
   "dev": "concurrently \"node server.js\" \"react-scripts start\""
   },
+"proxy": "http://localhost:5001",
   "eslintConfig": {
     "extends": [
       "react-app",
